@@ -455,28 +455,15 @@ if page == "Signal Status":
     st.subheader("Rolling 20d Stats")
     sig['pred_20d_ma'] = sig['prediction'].rolling(20).mean()
     sig['pred_20d_std'] = sig['prediction'].rolling(20).std()
-    fig_roll = make_subplots(specs=[[{"secondary_y": True}]])
-    fig_roll.add_trace(go.Scatter(
-        x=sig['date'], y=sig['pred_20d_ma'], name='20d MA',
-        line=dict(color='#00ff88', width=2)), secondary_y=False)
-    fig_roll.add_trace(go.Scatter(
-        x=sig['date'], y=sig['pred_20d_ma'] + sig['pred_20d_std'],
-        name='+1σ', line=dict(color='#00ff88', width=0.5, dash='dot'),
-        showlegend=False), secondary_y=False)
-    fig_roll.add_trace(go.Scatter(
-        x=sig['date'], y=sig['pred_20d_ma'] - sig['pred_20d_std'],
-        name='-1σ', line=dict(color='#00ff88', width=0.5, dash='dot'),
-        fill='tonexty', fillcolor='rgba(0,255,136,0.1)', showlegend=False),
-        secondary_y=False)
-    fig_roll.add_trace(go.Scatter(
-        x=sig['date'], y=sig['close'], name='GME Price',
-        line=dict(color='cyan', width=1.5)), secondary_y=True)
-    fig_roll.update_layout(height=400, template="plotly_dark",
-                           margin=dict(l=50, r=20, t=20, b=20),
-                           legend=dict(orientation="h", y=1.08))
-    fig_roll.update_yaxes(title_text="Signal", secondary_y=False)
-    fig_roll.update_yaxes(title_text="Price ($)", secondary_y=True)
-    st.plotly_chart(fig_roll, use_container_width=True)
+    sig['pred_upper'] = sig['pred_20d_ma'] + sig['pred_20d_std']
+    sig['pred_lower'] = sig['pred_20d_ma'] - sig['pred_20d_std']
+
+    lw_line([
+        {"df": sig, "date_col": "date", "value_col": "pred_20d_ma",
+         "color": "#00ff88", "label": "20d MA", "area": True},
+        {"df": sig, "date_col": "date", "value_col": "close",
+         "color": "#00bbff", "label": "GME Price", "price_scale": "left"},
+    ], height=400)
 
 
 # ---------------------------------------------------------------------------
