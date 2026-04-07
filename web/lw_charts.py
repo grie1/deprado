@@ -221,3 +221,113 @@ def lw_candlestick(
 }})();
 """
     _render(_build_html(js, height), height)
+
+
+def lw_line(
+    series_list: list[dict],
+    height: int = 400,
+) -> None:
+    """Render a line chart with one or more series.
+
+    Parameters
+    ----------
+    series_list : list of dicts, each with:
+        - df: DataFrame
+        - date_col: str (default 'date')
+        - value_col: str
+        - color: str
+        - label: str
+        - area: bool (optional, renders as area with fill if True)
+        - price_scale: 'right' | 'left' (default 'right')
+        - price_lines: list of {price, color, label, dash} (optional)
+    height : chart height in pixels
+    """
+    series_js_parts = []
+    has_left_scale = False
+
+    for i, s in enumerate(series_list):
+        data_json = _df_to_line_json(s["df"], s.get("date_col", "date"), s["value_col"])
+        color = s.get("color", PRICE_COLOR)
+        label = s.get("label", s["value_col"])
+        scale = s.get("price_scale", "right")
+        if scale == "left":
+            has_left_scale = True
+
+        if s.get("area", False):
+            series_js_parts.append(f"""
+    const series{i} = chart.addSeries(LightweightCharts.AreaSeries, {{
+        lineColor: '{color}',
+        topColor: '{color}33',
+        bottomColor: '{color}05',
+        lineWidth: 2,
+        priceScaleId: '{scale}',
+        title: '{label}',
+    }});
+    series{i}.setData({data_json});
+""")
+        else:
+            series_js_parts.append(f"""
+    const series{i} = chart.addSeries(LightweightCharts.LineSeries, {{
+        color: '{color}',
+        lineWidth: 2,
+        priceScaleId: '{scale}',
+        title: '{label}',
+    }});
+    series{i}.setData({data_json});
+""")
+
+        # Price lines for this series
+        for pl in s.get("price_lines", []):
+            style = "LightweightCharts.LineStyle.Dashed" if pl.get("dash", True) else "LightweightCharts.LineStyle.Solid"
+            series_js_parts.append(f"""
+    series{i}.createPriceLine({{
+        price: {pl['price']},
+        color: '{pl.get("color", THRESHOLD_COLOR)}',
+        lineWidth: 1,
+        lineStyle: {style},
+        axisLabelVisible: true,
+        title: '{pl.get("label", "")}',
+    }});
+""")
+
+    left_scale_js = ""
+    if has_left_scale:
+        left_scale_js = """
+    chart.priceScale('left').applyOptions({
+        visible: true,
+        borderColor: '#2a2a4e',
+    });
+"""
+
+    js = f"""
+(function() {{
+    const container = document.getElementById('chart-container');
+    const chart = LightweightCharts.createChart(container, {{
+        width: container.clientWidth,
+        height: {height},
+        layout: {{
+            background: {{ type: 'solid', color: '{BACKGROUND}' }},
+            textColor: '{TEXT_COLOR}',
+        }},
+        grid: {{
+            vertLines: {{ color: '{GRID_COLOR}' }},
+            horzLines: {{ color: '{GRID_COLOR}' }},
+        }},
+        crosshair: {{
+            mode: LightweightCharts.CrosshairMode.Normal,
+        }},
+        rightPriceScale: {{ borderColor: '#2a2a4e' }},
+        timeScale: {{ borderColor: '#2a2a4e' }},
+    }});
+    {"".join(series_js_parts)}
+    {left_scale_js}
+
+    chart.timeScale().fitContent();
+
+    new ResizeObserver(entries => {{
+        const {{ width }} = entries[0].contentRect;
+        chart.applyOptions({{ width }});
+    }}).observe(container);
+}})();
+"""
+    _render(_build_html(js, height), height)
