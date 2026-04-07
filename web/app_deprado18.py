@@ -861,80 +861,43 @@ elif page == "No-Loss Strategy":
 
     # Cumulative P&L comparison chart
     st.subheader("Cumulative P&L: Normal vs No-Loss")
-    fig_cmp = go.Figure()
-    fig_cmp.add_trace(go.Scatter(
-        x=nm_df['entry_date'], y=nm_df['cum_pnl'],
-        mode='lines+markers', name='Normal (5d exit)',
-        line=dict(color='#ff4444', width=2), marker=dict(size=4),
-    ))
-    fig_cmp.add_trace(go.Scatter(
-        x=nl_df['entry_date'], y=nl_df['cum_pnl'],
-        mode='lines+markers', name='No-Loss (hold until profit)',
-        line=dict(color='#00ff88', width=2.5), marker=dict(size=4),
-    ))
-    fig_cmp.add_hline(y=0, line_dash='dash', line_color='rgba(255,255,255,0.2)')
-    fig_cmp.update_layout(height=450, template='plotly_dark',
-                          yaxis_title='Cumulative P&L ($)',
-                          margin=dict(l=50, r=20, t=20, b=20),
-                          legend=dict(orientation='h', yanchor='bottom', y=1.02))
-    st.plotly_chart(fig_cmp, use_container_width=True)
+    lw_line([
+        {"df": nm_df, "date_col": "entry_date", "value_col": "cum_pnl",
+         "color": "#ff4444", "label": "Normal (5d exit)",
+         "price_lines": [{"price": 0, "color": "rgba(255,255,255,0.2)", "label": "", "dash": True}]},
+        {"df": nl_df, "date_col": "entry_date", "value_col": "cum_pnl",
+         "color": "#00ff88", "label": "No-Loss (hold until profit)"},
+    ], height=450)
 
     # Price chart with entry/exit for no-loss trades
     st.subheader("No-Loss Trades on Price Chart")
     sig = load_signal()
-    fig_price = go.Figure()
-    fig_price.add_trace(go.Scatter(
-        x=sig['date'], y=sig['close'], name='GME Close',
-        line=dict(color='#444466', width=1.5),
-    ))
+    ohlc = load_ohlc()
+    sig_dates = sig['date'].dt.normalize()
+    ohlc_filtered = ohlc[ohlc['date'].dt.normalize().isin(sig_dates)].copy() if not ohlc.empty else pd.DataFrame()
 
-    # Color entries/exits by hold duration
-    entry_hovers = []
-    exit_hovers = []
-    exit_colors = []
+    lw_markers = []
     for _, tr in nl_df.iterrows():
-        strike = tr.get('strike', '')
-        exp = tr.get('expiration', '')
-        entry_hovers.append(
-            f"ENTRY: {str(tr['entry_date'].date())}<br>"
-            f"Spot ${tr['entry_spot']:.2f}<br>"
-            f"Put Strike ${strike} | Exp {exp}<br>"
-            f"Mid ${tr.get('entry_mid', 0):.2f}"
-        )
-        exit_hovers.append(
-            f"EXIT: {str(tr['exit_date'].date())}<br>"
-            f"Spot ${tr['exit_spot']:.2f} | {tr['days_held']}d held<br>"
-            f"PnL ${tr['pnl']:.0f} ({tr['return_pct']:+.1%})<br>"
-            f"Reason: {tr['exit_reason']}"
-        )
-        exit_colors.append('#00ff88' if tr['pnl'] >= 0 else '#ff4444')
+        lw_markers.append({
+            "time": tr['entry_date'],
+            "position": "belowBar",
+            "color": "#00ff88",
+            "shape": "arrowUp",
+            "text": f"ENTRY ${tr['entry_spot']:.2f}",
+        })
+        lw_markers.append({
+            "time": tr['exit_date'],
+            "position": "aboveBar",
+            "color": "#00ff88" if tr['pnl'] >= 0 else "#ff4444",
+            "shape": "arrowDown",
+            "text": f"EXIT {tr['return_pct']:+.1%} ({tr['days_held']}d)",
+        })
 
-    fig_price.add_trace(go.Scatter(
-        x=nl_df['entry_date'], y=nl_df['entry_spot'],
-        mode='markers', name='ENTRY',
-        marker=dict(symbol='triangle-up', size=12, color='#00ff88',
-                    line=dict(width=1.5, color='darkgreen')),
-        text=entry_hovers, hovertemplate='%{text}<extra></extra>',
-    ))
-    fig_price.add_trace(go.Scatter(
-        x=nl_df['exit_date'], y=nl_df['exit_spot'],
-        mode='markers', name='EXIT',
-        marker=dict(symbol='triangle-down', size=12, color=exit_colors,
-                    line=dict(width=1.5, color='darkred')),
-        text=exit_hovers, hovertemplate='%{text}<extra></extra>',
-    ))
-
-    # Draw hold lines for extended holds (>5d)
-    for _, tr in nl_df[nl_df['days_held'] > 5].iterrows():
-        fig_price.add_shape(type='line',
-            x0=tr['entry_date'], y0=tr['entry_spot'],
-            x1=tr['exit_date'], y1=tr['exit_spot'],
-            line=dict(color='#ffcc00', width=1, dash='dot'))
-
-    fig_price.update_layout(height=500, template='plotly_dark',
-                            margin=dict(l=50, r=20, t=20, b=20),
-                            legend=dict(orientation='h', yanchor='bottom', y=1.02))
-    st.plotly_chart(fig_price, use_container_width=True)
+    if not ohlc_filtered.empty:
+        lw_candlestick(ohlc_filtered, markers=lw_markers, height=500)
+    else:
+        lw_line([{"df": sig, "date_col": "date", "value_col": "close",
+                  "color": "#444466", "label": "GME Close"}], height=500)
 
     st.caption("Yellow dotted lines = trades held beyond 5d (no-loss extensions)")
 
