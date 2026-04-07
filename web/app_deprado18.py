@@ -1016,73 +1016,42 @@ elif page == "Short Strategy":
     # Price chart with short entry/exit
     st.subheader("Trades on Price Chart")
     sig = load_signal()
-    fig_price = go.Figure()
-    fig_price.add_trace(go.Scatter(
-        x=sig['date'], y=sig['close'], name='GME Close',
-        line=dict(color='#444466', width=1.5),
-    ))
+    ohlc = load_ohlc()
+    sig_dates = sig['date'].dt.normalize()
+    ohlc_filtered = ohlc[ohlc['date'].dt.normalize().isin(sig_dates)].copy() if not ohlc.empty else pd.DataFrame()
 
-    entry_hovers = []
-    exit_hovers = []
+    lw_markers = []
     for _, tr in df_t.iterrows():
-        entry_hovers.append(
-            f"SHORT ENTRY: {str(tr['entry_date'].date())}<br>"
-            f"Spot ${tr['entry_spot']:.2f}"
-        )
-        exit_hovers.append(
-            f"COVER: {str(tr['exit_date'].date())}<br>"
-            f"Spot ${tr['exit_spot']:.2f} | {tr['days_held']}d held<br>"
-            f"Return {tr['return_pct']:+.1%} | ${tr['pnl_per_100sh']:+.0f}/100sh<br>"
-            f"Reason: {tr['exit_reason']}"
-        )
+        lw_markers.append({
+            "time": tr['entry_date'],
+            "position": "aboveBar",
+            "color": "#ff4444",
+            "shape": "arrowDown",
+            "text": f"SHORT ${tr['entry_spot']:.2f}",
+        })
+        lw_markers.append({
+            "time": tr['exit_date'],
+            "position": "belowBar",
+            "color": "#00ff88" if tr['return_pct'] > 0 else "#ff4444",
+            "shape": "arrowUp",
+            "text": f"COVER {tr['return_pct']:+.1%}",
+        })
 
-    # Red down arrows for short entry
-    fig_price.add_trace(go.Scatter(
-        x=df_t['entry_date'], y=df_t['entry_spot'],
-        mode='markers', name='SHORT',
-        marker=dict(symbol='triangle-down', size=14, color='#ff4444',
-                    line=dict(width=1.5, color='darkred')),
-        text=entry_hovers, hovertemplate='%{text}<extra></extra>',
-    ))
-
-    # Green up arrows for cover
-    exit_colors = ['#00ff88' if r > 0 else '#ff4444' for r in df_t['return_pct']]
-    fig_price.add_trace(go.Scatter(
-        x=df_t['exit_date'], y=df_t['exit_spot'],
-        mode='markers', name='COVER',
-        marker=dict(symbol='triangle-up', size=14, color=exit_colors,
-                    line=dict(width=1.5, color='darkgreen')),
-        text=exit_hovers, hovertemplate='%{text}<extra></extra>',
-    ))
-
-    # Return annotations
-    for _, tr in df_t.iterrows():
-        color = '#00ff88' if tr['return_pct'] > 0 else '#ff4444'
-        fig_price.add_annotation(
-            x=tr['exit_date'], y=tr['exit_spot'],
-            text=f"{tr['return_pct']:+.1%}", showarrow=False,
-            font=dict(size=10, color=color), yshift=-18,
-        )
-
-    fig_price.update_layout(height=500, template='plotly_dark',
-                            margin=dict(l=50, r=20, t=20, b=20),
-                            legend=dict(orientation='h', yanchor='bottom', y=1.02))
-    st.plotly_chart(fig_price, use_container_width=True)
+    if not ohlc_filtered.empty:
+        lw_candlestick(ohlc_filtered, markers=lw_markers, height=500)
+    else:
+        lw_line([{"df": sig, "date_col": "date", "value_col": "close",
+                  "color": "#444466", "label": "GME Close"}], height=500)
 
     # Cumulative P&L and per-trade bars
     col1, col2 = st.columns(2)
     with col1:
         st.subheader("Cumulative P&L (per 100 shares)")
-        fig_cum = go.Figure()
-        fig_cum.add_trace(go.Scatter(
-            x=df_t['entry_date'], y=df_t['cum_pnl_100sh'],
-            mode='lines+markers', name='Cumulative',
-            line=dict(color='#ff4444', width=2.5), marker=dict(size=6),
-        ))
-        fig_cum.add_hline(y=0, line_dash='dash', line_color='rgba(255,255,255,0.3)')
-        fig_cum.update_layout(height=350, template='plotly_dark',
-                              margin=dict(l=50, r=20, t=20, b=20))
-        st.plotly_chart(fig_cum, use_container_width=True)
+        lw_line([{
+            "df": df_t, "date_col": "entry_date", "value_col": "cum_pnl_100sh",
+            "color": "#ff4444", "label": "Cumulative",
+            "price_lines": [{"price": 0, "color": "rgba(255,255,255,0.3)", "label": "", "dash": True}],
+        }], height=350)
 
     with col2:
         st.subheader("Per-Trade Return")
