@@ -86,6 +86,7 @@ def _build_html(js_body: str, height: int) -> str:
 <style>
   body {{ margin: 0; padding: 0; background: {BACKGROUND}; overflow: hidden; }}
   .chart-container {{ width: 100%; height: {height}px; }}
+  a[href*="tradingview.com"] {{ display: none !important; }}
 </style>
 </head>
 <body>
@@ -499,6 +500,7 @@ def lw_stacked(
 <script src="{CDN_URL}"></script>
 <style>
   body {{ margin: 0; padding: 0; background: {BACKGROUND}; overflow: hidden; }}
+  a[href*="tradingview.com"] {{ display: none !important; }}
 </style>
 </head>
 <body>
