@@ -331,3 +331,182 @@ def lw_line(
 }})();
 """
     _render(_build_html(js, height), height)
+
+
+def lw_stacked(
+    panels: list[dict],
+    sync_crosshair: bool = True,
+    height: int = 600,
+) -> None:
+    """Render vertically stacked chart panes with synced crosshairs.
+
+    Parameters
+    ----------
+    panels : list of panel dicts, each with:
+        - type: 'candlestick' | 'line'
+        - height_pct: float (fraction of total height, e.g. 0.6)
+        For type='candlestick':
+            - ohlc_df: DataFrame with date/open/high/low/close
+            - markers: list of marker dicts (optional)
+            - price_lines: list of {price, color, label, dash} (optional)
+        For type='line':
+            - series: list of {df, date_col, value_col, color, label, area, price_lines}
+    sync_crosshair : sync crosshair position across all panes
+    height : total height in pixels
+    """
+    n = len(panels)
+    if n == 0:
+        return
+
+    # Build HTML with multiple containers
+    containers_html = ""
+    for i, panel in enumerate(panels):
+        panel_h = int(height * panel.get("height_pct", 1.0 / n))
+        containers_html += f'<div id="chart-{i}" style="width:100%;height:{panel_h}px;"></div>\n'
+
+    # Build JS for each panel
+    charts_js = []
+    for i, panel in enumerate(panels):
+        panel_h = int(height * panel.get("height_pct", 1.0 / n))
+        chart_opts = f"""
+    const container{i} = document.getElementById('chart-{i}');
+    const chart{i} = LightweightCharts.createChart(container{i}, {{
+        width: container{i}.clientWidth,
+        height: {panel_h},
+        layout: {{
+            background: {{ type: 'solid', color: '{BACKGROUND}' }},
+            textColor: '{TEXT_COLOR}',
+        }},
+        grid: {{
+            vertLines: {{ color: '{GRID_COLOR}' }},
+            horzLines: {{ color: '{GRID_COLOR}' }},
+        }},
+        crosshair: {{ mode: LightweightCharts.CrosshairMode.Normal }},
+        rightPriceScale: {{ borderColor: '#2a2a4e' }},
+        timeScale: {{ borderColor: '#2a2a4e' }},
+    }});
+"""
+        series_js = ""
+        if panel["type"] == "candlestick":
+            ohlc_json = _df_to_ohlc_json(panel["ohlc_df"])
+            series_js += f"""
+    const candleSeries{i} = chart{i}.addSeries(LightweightCharts.CandlestickSeries, {{
+        upColor: '{BULL_COLOR}',
+        downColor: '{BEAR_COLOR}',
+        borderVisible: false,
+        wickUpColor: '{BULL_COLOR}',
+        wickDownColor: '{BEAR_COLOR}',
+    }});
+    candleSeries{i}.setData({ohlc_json});
+"""
+            if panel.get("markers"):
+                m_json = _markers_json(panel["markers"])
+                series_js += f"""
+    LightweightCharts.createSeriesMarkers(candleSeries{i}, {m_json});
+"""
+            for pl in panel.get("price_lines", []):
+                style = "LightweightCharts.LineStyle.Dashed" if pl.get("dash", True) else "LightweightCharts.LineStyle.Solid"
+                series_js += f"""
+    candleSeries{i}.createPriceLine({{
+        price: {pl['price']}, color: '{pl.get("color", THRESHOLD_COLOR)}',
+        lineWidth: 1, lineStyle: {style},
+        axisLabelVisible: true, title: '{pl.get("label", "")}',
+    }});
+"""
+        elif panel["type"] == "line":
+            for j, s in enumerate(panel.get("series", [])):
+                data_json = _df_to_line_json(s["df"], s.get("date_col", "date"), s["value_col"])
+                color = s.get("color", PRICE_COLOR)
+                label = s.get("label", s["value_col"])
+                if s.get("area", False):
+                    series_js += f"""
+    const lineSeries{i}_{j} = chart{i}.addSeries(LightweightCharts.AreaSeries, {{
+        lineColor: '{color}', topColor: '{color}33', bottomColor: '{color}05',
+        lineWidth: 2, title: '{label}',
+    }});
+    lineSeries{i}_{j}.setData({data_json});
+"""
+                else:
+                    series_js += f"""
+    const lineSeries{i}_{j} = chart{i}.addSeries(LightweightCharts.LineSeries, {{
+        color: '{color}', lineWidth: 2, title: '{label}',
+    }});
+    lineSeries{i}_{j}.setData({data_json});
+"""
+                for pl in s.get("price_lines", []):
+                    style = "LightweightCharts.LineStyle.Dashed" if pl.get("dash", True) else "LightweightCharts.LineStyle.Solid"
+                    series_js += f"""
+    lineSeries{i}_{j}.createPriceLine({{
+        price: {pl['price']}, color: '{pl.get("color", THRESHOLD_COLOR)}',
+        lineWidth: 1, lineStyle: {style},
+        axisLabelVisible: true, title: '{pl.get("label", "")}',
+    }});
+"""
+        charts_js.append(chart_opts + series_js + f"\n    chart{i}.timeScale().fitContent();\n")
+
+    # Crosshair sync JS
+    sync_js = ""
+    if sync_crosshair and n > 1:
+        # For each chart, subscribe to crosshair move and set position on all others
+        # We need a reference series on each chart to set crosshair position
+        first_series_refs = []
+        for j in range(n):
+            if panels[j]["type"] == "candlestick":
+                first_series_refs.append(f"candleSeries{j}")
+            else:
+                first_series_refs.append(f"lineSeries{j}_0")
+
+        for i in range(n):
+            others_code = []
+            for j in range(n):
+                if j != i:
+                    others_code.append(f"chart{j}.setCrosshairPosition(undefined, param.time, {first_series_refs[j]})")
+            clear_code = []
+            for j in range(n):
+                if j != i:
+                    clear_code.append(f"chart{j}.clearCrosshairPosition()")
+
+            sync_js += f"""
+    chart{i}.subscribeCrosshairMove(function(param) {{
+        if (!param.time) {{
+            {'; '.join(clear_code)};
+            return;
+        }}
+        {'; '.join(others_code)};
+    }});
+"""
+
+    # Resize observer
+    resize_js = "\n".join(
+        f"""    new ResizeObserver(entries => {{
+        const {{ width }} = entries[0].contentRect;
+        chart{i}.applyOptions({{ width }});
+    }}).observe(container{i});""" for i in range(n)
+    )
+
+    full_js = f"""
+(function() {{
+    {"".join(charts_js)}
+    {sync_js}
+    {resize_js}
+}})();
+"""
+
+    full_html = f"""<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<script src="{CDN_URL}"></script>
+<style>
+  body {{ margin: 0; padding: 0; background: {BACKGROUND}; overflow: hidden; }}
+</style>
+</head>
+<body>
+{containers_html}
+<script>
+{full_js}
+</script>
+</body>
+</html>"""
+
+    components.html(full_html, height=height + 10)
